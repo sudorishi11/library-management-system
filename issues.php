@@ -40,15 +40,47 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             throw new Exception('This book is currently unavailable.');
         }
 
-        $stmt = $pdo->prepare("
-            SELECT member_id FROM member
-            WHERE member_id = ? AND status = 'active'
-        ");
-        $stmt->execute([$member_id]);
+        // Check member status and type
+$stmt = $pdo->prepare("
+    SELECT member_id, member_type, status
+    FROM member
+    WHERE member_id = ?
+    FOR UPDATE
+");
+$stmt->execute([$member_id]);
 
-        if (!$stmt->fetch()) {
-            throw new Exception('Member not found or inactive.');
-        }
+$member = $stmt->fetch(PDO::FETCH_ASSOC);
+
+if (!$member) {
+    throw new Exception('Member not found.');
+}
+
+// Check suspension
+if ($member['status'] !== 'active') {
+    throw new Exception('This member is suspended. Book issue not allowed.');
+}
+
+// Set book issue limit
+$maxBooks = ($member['member_type'] === 'student') ? 3 : 5;
+
+// Count currently issued books
+$stmt = $pdo->prepare("
+    SELECT COUNT(*)
+    FROM issue
+    WHERE member_id = ?
+    AND status = 'issued'
+");
+$stmt->execute([$member_id]);
+
+$currentBooks = (int)$stmt->fetchColumn();
+
+// Check issue limit
+if ($currentBooks >= $maxBooks) {
+    throw new Exception(
+        "Issue limit reached! Maximum allowed: "
+        . $maxBooks . " books. Currently issued: " . $currentBooks
+    );
+}
 
         $staff_id = $pdo->query("
             SELECT staff_id FROM staff ORDER BY staff_id LIMIT 1
@@ -67,6 +99,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $stmt->execute([
             $book_id, $member_id, $staff_id, $issue_date, $due_date
         ]);
+        // Automatically suspend member when issue limit is reached
+$stmt = $pdo->prepare("
+    SELECT COUNT(*)
+    FROM issue
+    WHERE member_id = ?
+    AND status = 'issued'
+");
+$stmt->execute([$member_id]);
+
+$currentBooks = (int)$stmt->fetchColumn();
+
+if ($currentBooks >= $maxBooks) {
+    $stmt = $pdo->prepare("
+        UPDATE member
+        SET status = 'suspended'
+        WHERE member_id = ?
+    ");
+    $stmt->execute([$member_id]);
+}
 
         $pdo->commit();
         header('Location: issues.php?success=1');
