@@ -15,6 +15,17 @@ A web-based Library Management System built using PHP, MySQL, HTML, CSS and Java
 - Session-based authentication and logout
 - Shared sidebar navigation
 
+## Member Issue Limits & Automatic Status Management
+
+The system automatically manages member borrowing limits and account status.
+
+- **Students:** Maximum 3 active books at a time.
+- **Faculty:** Maximum 5 active books at a time.
+- **Automatic Suspension:** A member is automatically suspended when their active issued books reach the allowed limit.
+- **Issue Restriction:** Suspended members cannot issue additional books.
+- **Automatic Reactivation:** When a member returns a book and their active issue count falls below the allowed limit, their account is automatically reactivated.
+- **Database Transactions:** Issue, return and member status updates are processed using database transactions to maintain consistency.
+
 ## Tech Stack
 
 - **Frontend:** HTML, CSS, JavaScript
