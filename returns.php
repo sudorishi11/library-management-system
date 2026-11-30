@@ -25,7 +25,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['return_book'])) {
         // Lock issue record to prevent duplicate returns
         $stmt = $pdo->prepare("
             SELECT
-                issue_id,
+		issue_id,
+		member_id,
                 due_date,
                 status,
                 DATEDIFF(CURDATE(), due_date) AS late_days
@@ -59,6 +60,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['return_book'])) {
         ");
 
         $stmt->execute([$issue_id]);
+        // Automatically reactivate member when below issue limit
+$member_id = (int)$issue['member_id'];
+
+// Count currently issued books
+$stmt = $pdo->prepare("
+    SELECT COUNT(*)
+    FROM issue
+    WHERE member_id = ?
+      AND status = 'issued'
+");
+$stmt->execute([$member_id]);
+$currentBooks = (int)$stmt->fetchColumn();
+
+// Get member type
+$stmt = $pdo->prepare("
+    SELECT member_type
+    FROM member
+    WHERE member_id = ?
+    FOR UPDATE
+");
+$stmt->execute([$member_id]);
+$memberType = $stmt->fetchColumn();
+
+if ($memberType === false) {
+    throw new Exception("Member record not found.");
+}
+
+$maxBooks = ($memberType === 'student') ? 3 : 5;
+
+// Reactivate if member is below their limit
+if ($currentBooks < $maxBooks) {
+    $stmt = $pdo->prepare("
+        UPDATE member
+        SET status = 'active'
+        WHERE member_id = ?
+    ");
+    $stmt->execute([$member_id]);
+}
 
         // Create fine record only when there is a late return
         if ($fine_amount > 0) {
@@ -129,7 +168,8 @@ $pending_fines = $pdo->query("
 // Currently issued books
 $active_issues = $pdo->query("
     SELECT
-        i.issue_id,
+	i.issue_id,
+	
         b.title,
         b.author,
         m.name AS member_name,
